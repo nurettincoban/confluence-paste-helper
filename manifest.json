@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Confluence Paste Helper",
   "version": "0.1.0",
-  "description": "Splits rich pastes into text and image chunks so Confluence uploads embedded images instead of dropping them.",
+  "description": "Stops Confluence from dropping images when you paste rich content, by re-pasting each embedded image as an uploadable file.",
   "host_permissions": ["<all_urls>"],
   "background": {
     "service_worker": "background.js"

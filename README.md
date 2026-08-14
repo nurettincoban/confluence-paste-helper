@@ -1,7 +1,10 @@
 # Confluence Paste Helper
 
-A Chrome extension (Manifest V3) that fixes rich-text pasting into the
-Confluence Cloud editor — **images included**.
+A Chrome extension (Manifest V3) that stops the Confluence Cloud editor from
+**dropping images** when you paste rich content.
+
+That is the extension's whole job. It does not change how Confluence converts
+pasted text, tables, or formatting — see [Scope](#scope) below.
 
 ## The problem
 
@@ -27,6 +30,22 @@ synthetic paste events:
 If an image can't be fetched, the original `<img>` markup is pasted instead so
 nothing is lost. Pastes without images, and pastes that already contain real
 files (screenshots), are passed through untouched.
+
+## Scope
+
+What this extension **does**: makes embedded images survive a rich paste by
+uploading them as attachments, exactly as if you had pasted each image alone.
+
+What it **does not** do: fix any of Confluence's other paste quirks. The HTML
+chunks are handed to Confluence's own paste handler unchanged, so table
+formatting, text colours and fonts from Word/Google Docs, code blocks, and
+nested lists convert exactly as they would without the extension.
+
+One trade-off to be aware of: because content with images is replayed in
+several chunks, each chunk is parsed by Confluence independently. If an image
+sits in the middle of a table or list, the surrounding structure can end up
+split in two — where a native paste would have kept one structure but lost
+the image.
 
 ## Install
 
