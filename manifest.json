@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "Confluence Paste Helper",
+  "version": "0.1.0",
+  "description": "Splits rich pastes into text and image chunks so Confluence uploads embedded images instead of dropping them.",
+  "host_permissions": ["<all_urls>"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://*.atlassian.net/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle",
+      "all_frames": true
+    }
+  ]
+}
