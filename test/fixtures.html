@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Confluence Paste Helper — test fixtures</title>
+<style>
+  body { font-family: -apple-system, "Segoe UI", sans-serif; max-width: 760px; margin: 2rem auto; line-height: 1.5; color: #172b4d; }
+  h2 { border-bottom: 2px solid #ebecf0; padding-bottom: 4px; margin-top: 2.5rem; }
+  .how { background: #f4f5f7; padding: 12px 16px; border-radius: 6px; font-size: 14px; }
+  table { border-collapse: collapse; margin: 1em 0; }
+  td, th { border: 1px solid #c1c7d0; padding: 6px 12px; }
+  img { image-rendering: pixelated; }
+  figure { margin: 1em 0; }
+  figcaption { font-size: 13px; color: #6b778c; }
+  .alert { padding: 10px 14px; border-radius: 4px; margin: 0.6em 0; }
+  .alert-info { background: #deebff; }
+  .alert-warning { background: #fffae6; }
+  .alert-danger { background: #ffebe6; }
+  .alert-success { background: #e3fcef; }
+  .admonition { border-left: 4px solid #6b778c; padding: 8px 14px; margin: 0.6em 0; background: #f4f5f7; }
+</style>
+</head>
+<body>
+
+<h1>Confluence Paste Helper — test fixtures</h1>
+<div class="how">
+  <strong>How to use:</strong> select a section (or the whole page), copy it,
+  and paste into a scratch Confluence page in edit mode. Compare the result
+  against the expectation noted in each section. Test once with the paste
+  dialog's defaults and once with "Plain paste".
+</div>
+
+<h2>1. Native Confluence dialect (guaranteed hook)</h2>
+<p>Expectation: each block becomes a real panel of the matching type.</p>
+<div data-panel-type="info"><p>Info panel via <code>data-panel-type="info"</code>.</p></div>
+<div data-panel-type="note"><p>Note panel via <code>data-panel-type="note"</code>.</p></div>
+<div data-panel-type="warning"><p>Warning panel via <code>data-panel-type="warning"</code>.</p></div>
+<div data-panel-type="error"><p>Error panel via <code>data-panel-type="error"</code>.</p></div>
+<div data-panel-type="success"><p>Success panel via <code>data-panel-type="success"</code>.</p></div>
+
+<h2>2. Bootstrap alert classes</h2>
+<p>Expectation: converted to info / warning / error / success panels.</p>
+<div class="alert alert-info">Bootstrap info alert.</div>
+<div class="alert alert-warning">Bootstrap warning alert.</div>
+<div class="alert alert-danger">Bootstrap danger alert (→ error panel).</div>
+<div class="alert alert-success">Bootstrap success alert.</div>
+
+<h2>3. Admonition / bare class names</h2>
+<p>Expectation: warning panel, then info panel.</p>
+<div class="admonition warning">An admonition-style warning block.</div>
+<div class="note">A bare <code>class="note"</code> block (→ note panel).</div>
+
+<h2>4. GitHub-style alerts</h2>
+<p>Expectation: info and warning panels, with the [!…] marker removed.</p>
+<blockquote><p>[!NOTE] GitHub note alert becomes an info panel.</p></blockquote>
+<blockquote><p>[!WARNING] GitHub warning alert becomes a warning panel.</p></blockquote>
+
+<h2>5. Lead markers (emoji / keyword)</h2>
+<p>Expectation: panels with the marker stripped.</p>
+<p>⚠️ This paragraph starts with a warning emoji.</p>
+<p>Note: this paragraph starts with the keyword “Note:” (→ info panel).</p>
+<p><strong>Important:</strong> bolded keyword marker (→ note panel).</p>
+
+<h2>6. Tables</h2>
+<p>Expectation: with “Wide” or “Full width” chosen in the dialog, tables get that layout in Confluence.</p>
+<table>
+  <tr><th>Station</th><th>Status</th><th>Power</th></tr>
+  <tr><td>HEL-001</td><td>Online</td><td>22 kW</td></tr>
+  <tr><td>HEL-002</td><td>Offline</td><td>50 kW</td></tr>
+</table>
+
+<h2>7. Images and captions</h2>
+<p>Expectation: images upload as attachments; captions appear under them.</p>
+<figure>
+  <img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==" width="120" height="80" alt="blue-rectangle.png">
+  <figcaption>Figure 1: caption from a figcaption element.</figcaption>
+</figure>
+<p>An image with a descriptive alt text (caption should come from alt):</p>
+<img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==" width="120" height="80" alt="Charging session overview for August">
+<p>An image whose alt is a filename (no caption expected):</p>
+<img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==" width="120" height="80" alt="screenshot-2026-08-14.png">
+
+<h2>8. Edge case: image inside a table</h2>
+<p>Expectation: image uploads; the table may split into two — known trade-off.</p>
+<table>
+  <tr><th>Step</th><th>Screenshot</th></tr>
+  <tr><td>Open the page</td><td><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==" width="80" height="60" alt="step-1.png"></td></tr>
+  <tr><td>Click save</td><td>No image here</td></tr>
+</table>
+
+<h2>9. Control: plain content</h2>
+<p>Expectation: copying only this section never shows the dialog — fully native paste.</p>
+<p>Just a normal paragraph with <strong>bold</strong>, <em>italic</em> and a <a href="https://example.com">link</a>.</p>
+
+</body>
+</html>
