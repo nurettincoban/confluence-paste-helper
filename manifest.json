@@ -1,16 +1,21 @@
 {
   "manifest_version": 3,
   "name": "Confluence Paste Helper",
-  "version": "0.1.0",
-  "description": "Stops Confluence from dropping images when you paste rich content, by re-pasting each embedded image as an uploadable file.",
+  "version": "0.2.0",
+  "description": "Stops Confluence from dropping images when you paste rich content — with optional callout-to-panel conversion, table sizing and captions.",
+  "permissions": ["storage"],
   "host_permissions": ["<all_urls>"],
   "background": {
     "service_worker": "background.js"
   },
+  "action": {
+    "default_title": "Confluence Paste Helper settings",
+    "default_popup": "options.html"
+  },
   "content_scripts": [
     {
       "matches": ["https://*.atlassian.net/*"],
-      "js": ["content.js"],
+      "js": ["settings.js", "transforms.js", "paste-dialog.js", "content.js"],
       "run_at": "document_idle",
       "all_frames": true
     }

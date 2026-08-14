@@ -1,11 +1,11 @@
-// Confluence Paste Helper
+// Confluence Paste Helper — main content script.
 //
 // Confluence's editor only uploads images that arrive on the clipboard as
-// real files. A rich-HTML paste carries images as <img src="..."> references,
-// which the editor silently drops. This script intercepts such pastes inside
-// the editor, splits the HTML at each image, and replays the content as a
-// sequence of synthetic paste events: HTML chunks as text/html, and each
-// image fetched and re-pasted as an image file so Confluence uploads it.
+// real files, and its paste parser understands a specific HTML dialect for
+// panels and table layouts. This script intercepts enhanceable pastes inside
+// the editor, optionally shows an options dialog, rewrites the clipboard
+// HTML via PasteTransforms, and replays the content as synthetic paste
+// chunks: HTML as text/html, each image as an image file.
 
 const EDITOR_SELECTOR = '.ProseMirror, [contenteditable="true"]';
 const HTML_CHUNK_DELAY_MS = 350;
@@ -25,46 +25,83 @@ function onPaste(event) {
   const clipboard = event.clipboardData;
   if (!clipboard) return;
 
-  // If the clipboard already carries real files (e.g. a screenshot),
-  // Confluence handles those correctly on its own.
+  // Real files on the clipboard (screenshots): Confluence handles those.
   if ([...clipboard.items].some((item) => item.kind === 'file')) return;
 
   const html = clipboard.getData('text/html');
   if (!html) return;
 
+  // Copies made inside a ProseMirror editor (e.g. another Confluence page in
+  // edit mode) carry a lossless slice — native paste preserves it best.
+  if (html.includes('data-pm-slice')) return;
+
   const doc = new DOMParser().parseFromString(html, 'text/html');
-  if (!doc.body.querySelector('img')) return;
+  const analysis = PasteTransforms.analyze(doc);
+  if (!analysis.enhanceable) return; // fully native paste for boring content
 
   event.preventDefault();
   event.stopImmediatePropagation();
 
-  const segments = segmentDocument(doc);
-  console.info(`${LOG_PREFIX} replaying paste as ${segments.length} chunk(s)`);
-
-  replaySegments(editor, segments).catch((err) => {
-    console.error(`${LOG_PREFIX} chunked paste failed, falling back to original HTML`, err);
+  routePaste(editor, doc, html, clipboard.getData('text/plain'), analysis).catch((err) => {
+    console.error(`${LOG_PREFIX} enhanced paste failed, falling back to original HTML`, err);
     dispatchHtmlPaste(editor, html);
   });
 }
 
-// Split the parsed clipboard document into an ordered list of
-// { type: 'html' } and { type: 'image' } segments. Range.cloneContents()
-// handles partially-selected containers, so nesting stays valid even when
-// an image sits deep inside lists or tables.
-function segmentDocument(doc) {
+async function routePaste(editor, doc, originalHtml, originalText, analysis) {
+  const settings = await PasteSettings.load();
+  let choices = settings;
+
+  if (settings.showDialog) {
+    choices = await PasteDialog.show(analysis, settings);
+    if (choices === null) {
+      console.info(`${LOG_PREFIX} paste cancelled`);
+      return;
+    }
+    if (choices.plain) {
+      dispatchRawPaste(editor, originalHtml, originalText);
+      return;
+    }
+    await PasteSettings.save(choices);
+  }
+
+  PasteTransforms.apply(doc, choices);
+
+  if (!choices.uploadImages || analysis.images === 0) {
+    dispatchHtmlPaste(editor, doc.body.innerHTML);
+    return;
+  }
+
+  const segments = segmentDocument(doc, choices);
+  console.info(`${LOG_PREFIX} replaying paste as ${segments.length} chunk(s)`);
+  await replaySegments(editor, segments);
+}
+
+// Split the transformed document into an ordered list of { type: 'html' }
+// and { type: 'image' } segments. Range.cloneContents() handles partially-
+// selected containers, so nesting stays valid even when an image sits deep
+// inside lists or tables. A <figure> with a caption travels as one image
+// segment so the caption text isn't duplicated in the HTML chunks.
+function segmentDocument(doc, choices) {
   const segments = [];
   const range = doc.createRange();
   range.setStart(doc.body, 0);
+  const consumed = new Set();
 
   for (const img of doc.body.querySelectorAll('img')) {
-    range.setEndBefore(img);
+    const { boundary, caption } = PasteTransforms.imageBoundary(img);
+    if (consumed.has(boundary)) continue;
+    consumed.add(boundary);
+
+    range.setEndBefore(boundary);
     pushHtmlSegment(doc, segments, range.cloneContents());
     segments.push({
       type: 'image',
       src: img.getAttribute('src') || '',
-      outerHTML: img.outerHTML,
+      caption: choices.keepCaptions ? caption : '',
+      outerHTML: boundary.outerHTML,
     });
-    range.setStartAfter(img);
+    range.setStartAfter(boundary);
   }
 
   range.setEnd(doc.body, doc.body.childNodes.length);
@@ -86,14 +123,21 @@ async function replaySegments(editor, segments) {
     if (segment.type === 'html') {
       dispatchHtmlPaste(editor, segment.html, segment.text);
       await sleep(HTML_CHUNK_DELAY_MS);
-    } else {
-      const pasted = await pasteImageAsFile(editor, segment.src);
-      if (!pasted) {
-        // Keep the original markup so nothing is lost, even if the image
-        // itself could not be turned into a file.
-        dispatchHtmlPaste(editor, segment.outerHTML);
-      }
-      await sleep(IMAGE_SETTLE_MS);
+      continue;
+    }
+
+    const pasted = await pasteImageAsFile(editor, segment.src);
+    if (!pasted) {
+      // Keep the original markup (caption included) so nothing is lost.
+      dispatchHtmlPaste(editor, segment.outerHTML);
+      await sleep(HTML_CHUNK_DELAY_MS);
+      continue;
+    }
+    await sleep(IMAGE_SETTLE_MS);
+
+    if (segment.caption) {
+      dispatchHtmlPaste(editor, `<p><em>${escapeHtml(segment.caption)}</em></p>`, segment.caption);
+      await sleep(HTML_CHUNK_DELAY_MS);
     }
   }
 }
@@ -164,6 +208,14 @@ function dispatchHtmlPaste(editor, html, text) {
   dispatchPaste(editor, dataTransfer);
 }
 
+// The "plain paste" escape hatch: replay the clipboard exactly as copied.
+function dispatchRawPaste(editor, html, text) {
+  const dataTransfer = new DataTransfer();
+  dataTransfer.setData('text/html', html);
+  dataTransfer.setData('text/plain', text || htmlToText(html));
+  dispatchPaste(editor, dataTransfer);
+}
+
 function dispatchPaste(editor, dataTransfer) {
   editor.focus();
   const event = new ClipboardEvent('paste', {
@@ -178,6 +230,10 @@ function htmlToText(html) {
   const div = document.createElement('div');
   div.innerHTML = html;
   return div.textContent || '';
+}
+
+function escapeHtml(text) {
+  return text.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 }
 
 function base64ToBytes(base64) {

@@ -219,18 +219,31 @@ const PasteTransforms = (() => {
     el.replaceWith(panel);
   }
 
-  // Remove a detected lead marker ("[!NOTE]", "Warning:", "⚠️") from the
-  // first text node, along with any trailing separator.
+  // Remove a detected lead marker ("[!NOTE]", "Warning:", "⚠️") plus any
+  // trailing separator. The marker may span text nodes (e.g. the keyword
+  // sits inside <strong> while the following space is a sibling text node),
+  // so consume it across the walker.
   function stripPrefix(el, prefix) {
     const walker = el.ownerDocument.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let remaining = prefix.trim();
+    let matching = false;
     let node;
     while ((node = walker.nextNode())) {
-      if (!node.data.trim()) continue;
-      const lead = node.data.match(/^\s*/)[0];
-      if (node.data.slice(lead.length).startsWith(prefix)) {
-        node.data = lead + node.data.slice(lead.length + prefix.length).replace(/^\s*[::]?\s*/, '');
+      if (!matching) {
+        if (!node.data.trim()) continue;
+        node.data = node.data.replace(/^\s+/, '');
+        matching = true;
       }
-      break; // only ever touch the first non-empty text node
+      if (remaining) {
+        const take = Math.min(remaining.length, node.data.length);
+        if (node.data.slice(0, take) !== remaining.slice(0, take)) return; // unexpected content — leave it be
+        node.data = node.data.slice(take);
+        remaining = remaining.slice(take);
+        if (remaining) continue; // marker continues in the next text node
+      }
+      node.data = node.data.replace(/^\s*[::]?\s*/, '');
+      if (node.data) return;
+      // node ended up empty — keep trimming into the next text node
     }
   }
 

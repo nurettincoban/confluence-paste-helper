@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  body { width: 300px; padding: 16px; font-size: 13px; color: #172b4d; background: #fff; }
+  h1 { font-size: 14px; margin-bottom: 10px; }
+  label { display: flex; gap: 8px; align-items: flex-start; padding: 5px 0; cursor: pointer; }
+  input, select { cursor: pointer; }
+  .row { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
+  select { font-size: 13px; padding: 2px 4px; }
+  .hint { color: #6b778c; font-size: 12px; margin-top: 10px; border-top: 1px solid #ebecf0; padding-top: 10px; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #22272b; color: #b6c2cf; }
+    .hint { color: #8c9bab; border-color: #3a424a; }
+  }
+</style>
+</head>
+<body>
+  <h1>Confluence Paste Helper</h1>
+  <label><input type="checkbox" id="showDialog"> Show options dialog on paste</label>
+  <label><input type="checkbox" id="uploadImages"> Upload images as attachments</label>
+  <label><input type="checkbox" id="keepCaptions"> Keep image captions</label>
+  <label><input type="checkbox" id="convertPanels"> Convert callouts to panels</label>
+  <div class="row">
+    <span>Table width</span>
+    <select id="tableWidth">
+      <option value="default">Keep as pasted</option>
+      <option value="wide">Wide</option>
+      <option value="full-width">Full width</option>
+    </select>
+  </div>
+  <p class="hint">When the dialog is off, these defaults apply automatically to every enhanceable paste.</p>
+  <script src="settings.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>
