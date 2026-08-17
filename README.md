@@ -27,8 +27,9 @@ dialog appears:
   cookies are handled) and re-pasted as an image **file**, which triggers
   Confluence's normal attachment upload.
 - ☑ **Keep image captions** — captions found in `<figcaption>` or a
-  descriptive `alt`/`title` attribute are pasted as italic text under the
-  image.
+  descriptive `alt`/`title` attribute are inserted into Confluence's native
+  media caption under the image (falling back to an italic paragraph if the
+  editor doesn't expose a caption slot).
 - ☑ **Convert callouts to panels** — see the mapping table below.
 - **Table width** — keep / wide / full width, applied via Confluence's own
   `data-layout` / `data-table-width` attributes.
@@ -108,9 +109,9 @@ verifying behaviour against your Confluence instance.
   own serialization dialect (`data-panel-type`, `data-layout` /
   `data-table-width`) from pasted HTML. This holds for the current Cloud
   editor but should be verified against yours with `test/fixtures.html`.
-- Captions are pasted as an italic paragraph under the image, not as a
-  native Confluence media caption (the editor offers no reliable paste path
-  into the caption node — a future improvement).
+- Native media captions depend on the editor rendering a caption slot for
+  the selected image; when it doesn't, the caption falls back to an italic
+  paragraph under the image.
 - Because content with images is replayed in several chunks, an image in the
   middle of a table or list can split the surrounding structure in two.
 - `blob:` and relative image URLs can't be resolved from the Confluence tab
@@ -135,8 +136,8 @@ Issues and pull requests are welcome. Please keep changes small and describe
 the source you copied from and the paste behaviour you observed — clipboard
 HTML varies wildly between applications, and reproduction details matter.
 
-Future ideas: per-block panel-type overrides in the dialog; native media
-captions; expand/status/decision-node mapping; Firefox port.
+Future ideas: per-block panel-type overrides in the dialog;
+expand/status/decision-node mapping; Firefox port.
 
 ## License
 
