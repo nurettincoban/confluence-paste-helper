@@ -144,6 +144,7 @@ async function replaySegments(editor, segments) {
   let pendingCaptionHtml = '';
   for (let i = 0; i < segments.length; i++) {
     const segment = segments[i];
+    try {
     if (segment.type === 'html') {
       dispatchHtmlPaste(editor, pendingCaptionHtml + segment.html);
       pendingCaptionHtml = '';
@@ -164,14 +165,17 @@ async function replaySegments(editor, segments) {
     const insertedMedia = await waitForMediaInsertion(editor, mediaBefore);
     let captionHandled = !segment.caption;
     if (insertedMedia) {
+      // The editor re-renders media node views (e.g. after a caption edit),
+      // detaching captured elements — keep a stable key to re-find this one.
+      const mediaKey = mediaKeyOf(insertedMedia);
       if (segment.caption) {
-        captionHandled = await tryNativeCaption(editor, insertedMedia, segment.caption);
+        captionHandled = await tryNativeCaption(editor, insertedMedia, segment.caption, mediaKey);
       }
       // Confluence inserts the media node but leaves the caret BEFORE it, so
       // the next chunk would paste above the image, pushing every image to
       // the bottom of the page. Move the caret after the new media block;
       // ProseMirror syncs its selection from the DOM selection change.
-      placeCaretAfter(editor, insertedMedia);
+      placeCaretAfter(editor, insertedMedia, mediaKey);
       await sleep(CARET_SETTLE_MS);
     } else {
       console.warn(
@@ -193,6 +197,11 @@ async function replaySegments(editor, segments) {
         await sleep(HTML_CHUNK_DELAY_MS);
       }
     }
+    } catch (err) {
+      // One bad segment must never abort the replay (or worse, trigger a
+      // full re-paste of the original HTML on top of partial content).
+      console.error(`${LOG_PREFIX} segment ${i + 1}/${segments.length} failed — continuing`, err);
+    }
   }
 }
 
@@ -200,16 +209,18 @@ async function replaySegments(editor, segments) {
 // media (which makes the editor render its caption slot), put the caret in
 // the slot, and paste the caption text there. Returns true only when the
 // caption text verifiably landed inside the media block.
-async function tryNativeCaption(editor, mediaElement, caption) {
+async function tryNativeCaption(editor, mediaElement, caption, mediaKey) {
   try {
-    const block = mediaElement.closest('.ProseMirror > *') || mediaElement;
+    let block = resolveMediaBlock(editor, mediaElement, mediaKey);
+    if (!block) return false;
     let slot = findCaptionSlot(block);
     if (!slot) {
-      clickElement(mediaElement); // selecting the media reveals the slot
+      clickElement(block.querySelector('img') || block); // selecting the media reveals the slot
       await sleep(250);
-      slot = findCaptionSlot(block);
+      block = resolveMediaBlock(editor, mediaElement, mediaKey);
+      slot = block ? findCaptionSlot(block) : null;
     }
-    if (!slot) {
+    if (!slot || !slot.isConnected) {
       console.info(`${LOG_PREFIX} no native caption slot found — using text fallback`);
       return false;
     }
@@ -229,13 +240,37 @@ async function tryNativeCaption(editor, mediaElement, caption) {
     dispatchPaste(editor, dataTransfer);
     await sleep(300);
 
-    const landed = (block.textContent || '').includes(caption.slice(0, 20));
+    // The caption edit re-renders the node view — verify on a fresh lookup.
+    block = resolveMediaBlock(editor, mediaElement, mediaKey);
+    const landed = !!block && (block.textContent || '').includes(caption.slice(0, 20));
     console.info(`${LOG_PREFIX} native caption ${landed ? 'inserted' : 'did not land — using text fallback'}`);
     return landed;
   } catch (err) {
     console.warn(`${LOG_PREFIX} native caption attempt failed — using text fallback`, err);
     return false;
   }
+}
+
+// Stable identifier for a media element: the media UUID in its blob URL.
+function mediaKeyOf(mediaElement) {
+  const img = mediaElement.matches?.('img[src]')
+    ? mediaElement
+    : mediaElement.querySelector?.('img[src]');
+  const match = (img?.getAttribute('src') || '').match(/[#&]id=([0-9a-f-]{36})/i);
+  return match ? match[1] : null;
+}
+
+// Re-resolve the top-level block for a media element that may have been
+// detached by an editor re-render. Falls back to the last media node in the
+// editor as a best effort.
+function resolveMediaBlock(editor, mediaElement, mediaKey) {
+  let el = mediaElement?.isConnected ? mediaElement : null;
+  if (!el && mediaKey) el = editor.querySelector(`img[src*="${mediaKey}"]`);
+  if (!el) {
+    const all = editor.querySelectorAll(MEDIA_NODE_SELECTOR);
+    el = all[all.length - 1] || null;
+  }
+  return el ? el.closest('.ProseMirror > *') || el : null;
 }
 
 function findCaptionSlot(block) {
@@ -309,17 +344,27 @@ async function waitForMediaInsertion(editor, beforeSet) {
 // Collapse the selection to just after the media node's top-level block.
 // ProseMirror observes DOM selection changes and adopts them into its own
 // state, so the next synthetic paste lands below the image instead of above.
-function placeCaretAfter(editor, mediaElement) {
-  const block = mediaElement.closest('.ProseMirror > *') || mediaElement;
-  const doc = editor.ownerDocument;
-  editor.focus();
-  const range = doc.createRange();
-  range.setStartAfter(block);
-  range.collapse(true);
-  const selection = doc.defaultView.getSelection();
-  selection.removeAllRanges();
-  selection.addRange(range);
-  console.info(`${LOG_PREFIX} caret placed after media block <${block.tagName.toLowerCase()}>`);
+function placeCaretAfter(editor, mediaElement, mediaKey) {
+  const block = resolveMediaBlock(editor, mediaElement, mediaKey);
+  if (!block) {
+    console.warn(`${LOG_PREFIX} could not locate media block to place caret after`);
+    return;
+  }
+  try {
+    const doc = editor.ownerDocument;
+    editor.focus();
+    const range = doc.createRange();
+    range.setStartAfter(block);
+    range.collapse(true);
+    const selection = doc.defaultView.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    console.info(`${LOG_PREFIX} caret placed after media block <${block.tagName.toLowerCase()}>`);
+  } catch (err) {
+    // Never let caret placement kill the replay — the next chunk may just
+    // land one position off.
+    console.warn(`${LOG_PREFIX} caret placement failed`, err);
+  }
 }
 
 async function pasteImageAsFile(editor, src) {
