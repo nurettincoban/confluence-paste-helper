@@ -9,8 +9,22 @@
 
 const EDITOR_SELECTOR = '.ProseMirror, [contenteditable="true"]';
 const HTML_CHUNK_DELAY_MS = 350;
-const IMAGE_SETTLE_MS = 900;
+const IMAGE_SETTLE_MS = 400;
+const IMAGE_INSERT_TIMEOUT_MS = 20000;
 const LOG_PREFIX = '[confluence-paste-helper]';
+
+// Confluence's media plugin inserts the pasted image node asynchronously —
+// at wherever the cursor is once its processing completes. Large images can
+// take seconds, so a fixed delay isn't enough: paste the next chunk too
+// early and every image lands at the end of the page. Instead, watch the
+// editor until a new media node (or its uploading placeholder) shows up.
+const MEDIA_NODE_SELECTOR = [
+  '[data-node-type="mediaSingle"]',
+  '.mediaSingleView-content-wrap',
+  'div[class*="mediaSingle"]',
+  '[data-testid*="media-card"]',
+  '[data-testid*="media-file-card"]',
+].join(', ');
 
 document.addEventListener('paste', onPaste, true);
 
@@ -126,12 +140,20 @@ async function replaySegments(editor, segments) {
       continue;
     }
 
+    const mediaCountBefore = countMediaNodes(editor);
     const pasted = await pasteImageAsFile(editor, segment.src);
     if (!pasted) {
       // Keep the original markup (caption included) so nothing is lost.
       dispatchHtmlPaste(editor, segment.outerHTML);
       await sleep(HTML_CHUNK_DELAY_MS);
       continue;
+    }
+    const inserted = await waitForMediaInsertion(editor, mediaCountBefore);
+    if (!inserted) {
+      console.warn(
+        `${LOG_PREFIX} media node not detected within ${IMAGE_INSERT_TIMEOUT_MS}ms — ` +
+        'continuing; this image may land out of place'
+      );
     }
     await sleep(IMAGE_SETTLE_MS);
 
@@ -140,6 +162,19 @@ async function replaySegments(editor, segments) {
       await sleep(HTML_CHUNK_DELAY_MS);
     }
   }
+}
+
+function countMediaNodes(editor) {
+  return editor.querySelectorAll(MEDIA_NODE_SELECTOR).length;
+}
+
+async function waitForMediaInsertion(editor, countBefore) {
+  const deadline = Date.now() + IMAGE_INSERT_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    if (countMediaNodes(editor) > countBefore) return true;
+    await sleep(150);
+  }
+  return false;
 }
 
 async function pasteImageAsFile(editor, src) {
