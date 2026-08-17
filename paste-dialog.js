@@ -57,7 +57,6 @@ const PasteDialog = (() => {
             <h1>Confluence Paste Helper</h1>
             <div class="summary">${summaryLine(analysis)}</div>
             ${analysis.images ? checkbox('uploadImages', `Upload ${plural(analysis.images, 'image')} as attachments`, settings.uploadImages) : ''}
-            ${analysis.captions ? checkbox('keepCaptions', `Keep ${plural(analysis.captions, 'image caption')}`, settings.keepCaptions) : ''}
             ${convertible.length ? checkbox('convertPanels', `Convert callouts to panels (${countsByType(convertible)})`, settings.convertPanels) : ''}
             ${analysis.tables ? tableRadios(settings.tableWidth, analysis.tables) : ''}
             <label class="remember"><input type="checkbox" id="dontAsk"> Remember choices and don't ask again</label>
@@ -82,7 +81,6 @@ const PasteDialog = (() => {
         };
         return {
           uploadImages: checked('#uploadImages', settings.uploadImages),
-          keepCaptions: checked('#keepCaptions', settings.keepCaptions),
           convertPanels: checked('#convertPanels', settings.convertPanels),
           tableWidth: $('input[name="tableWidth"]:checked')?.value ?? settings.tableWidth,
           showDialog: !$('#dontAsk').checked,
@@ -128,10 +126,7 @@ const PasteDialog = (() => {
 
   function summaryLine(analysis) {
     const parts = [];
-    if (analysis.images) {
-      const cap = analysis.captions ? ` (${analysis.captions} captioned)` : '';
-      parts.push(`${plural(analysis.images, 'image')}${cap}`);
-    }
+    if (analysis.images) parts.push(plural(analysis.images, 'image'));
     if (analysis.convertiblePanels.length) {
       parts.push(`${plural(analysis.convertiblePanels.length, 'callout')} → panels`);
     }

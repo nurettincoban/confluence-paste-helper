@@ -1,6 +1,6 @@
 // Toolbar popup: view and edit the extension's defaults.
 
-const CONTROL_IDS = ['showDialog', 'uploadImages', 'keepCaptions', 'convertPanels', 'tableWidth'];
+const CONTROL_IDS = ['showDialog', 'uploadImages', 'convertPanels', 'tableWidth'];
 
 async function init() {
   const settings = await PasteSettings.load();

@@ -1,7 +1,7 @@
 // Clipboard transform engine.
 //
 // Pure functions over the parsed clipboard Document: detect enhanceable
-// content (images, captions, tables, callout-like blocks) and rewrite it
+// content (images, tables, callout-like blocks) and rewrite it
 // into the HTML dialect Confluence's editor already understands:
 //   <div data-panel-type="info|note|warning|error|success"> -> panel node
 //   <table data-layout="wide|full-width" data-table-width="..."> -> table layout
@@ -90,26 +90,14 @@ const PasteTransforms = (() => {
   );
 
   const BLOCK_TAGS = new Set(['DIV', 'ASIDE', 'SECTION', 'BLOCKQUOTE', 'P']);
-  const FILENAME_RE = /\.(png|jpe?g|gif|webp|svg|bmp|tiff?)$/i;
 
   function analyze(doc) {
     const panelCandidates = detectPanelCandidates(doc);
     const convertiblePanels = panelCandidates.filter((c) => c.source !== 'native');
-
-    const boundaries = new Set();
-    let captions = 0;
-    for (const img of doc.body.querySelectorAll('img')) {
-      const { boundary, caption } = imageBoundary(img);
-      if (boundaries.has(boundary)) continue;
-      boundaries.add(boundary);
-      if (caption) captions += 1;
-    }
-
-    const images = boundaries.size;
+    const images = doc.body.querySelectorAll('img').length;
     const tables = doc.body.querySelectorAll('table').length;
     return {
       images,
-      captions,
       tables,
       panelCandidates,
       convertiblePanels,
@@ -164,25 +152,6 @@ const PasteTransforms = (() => {
     const match = text.match(KEYWORD_RE);
     if (match) return { type: KEYWORD_TYPES[match[1].toLowerCase()], source: 'marker', prefix: match[0] };
     return null;
-  }
-
-  // The element that travels as one unit with an image, plus its caption.
-  function imageBoundary(img) {
-    const figure = img.closest('figure');
-    const figcaption = figure?.querySelector('figcaption');
-    if (figure && figcaption) {
-      return { boundary: figure, caption: figcaption.textContent.trim() };
-    }
-    return { boundary: img, caption: captionFromAttributes(img) };
-  }
-
-  function captionFromAttributes(img) {
-    for (const value of [img.getAttribute('alt'), img.getAttribute('title')]) {
-      const text = (value || '').trim();
-      if (!text || FILENAME_RE.test(text) || !text.includes(' ')) continue;
-      return text;
-    }
-    return '';
   }
 
   function apply(doc, options) {
@@ -247,5 +216,5 @@ const PasteTransforms = (() => {
     }
   }
 
-  return { analyze, apply, imageBoundary };
+  return { analyze, apply };
 })();

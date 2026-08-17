@@ -69,15 +69,14 @@
   <tr><td>HEL-002</td><td>Offline</td><td>50 kW</td></tr>
 </table>
 
-<h2>7. Images and captions</h2>
-<p>Expectation: images upload as attachments; captions appear under them.</p>
+<h2>7. Images</h2>
+<p>Expectation: images upload as attachments, in place. Figcaption text pastes
+as regular text below its image (no native caption conversion).</p>
 <figure>
   <img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==" width="120" height="80" alt="blue-rectangle.png">
-  <figcaption>Figure 1: caption from a figcaption element.</figcaption>
+  <figcaption>Figure 1: caption text that should survive as regular text.</figcaption>
 </figure>
-<p>An image with a descriptive alt text (caption should come from alt):</p>
-<img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==" width="120" height="80" alt="Charging session overview for August">
-<p>An image whose alt is a filename (no caption expected):</p>
+<p>A plain image between paragraphs:</p>
 <img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==" width="120" height="80" alt="screenshot-2026-08-14.png">
 
 <h2>8. Edge case: image inside a table</h2>

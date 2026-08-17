@@ -26,10 +26,6 @@ dialog appears:
   decoded locally; remote URLs fetched by the service worker so CORS and
   cookies are handled) and re-pasted as an image **file**, which triggers
   Confluence's normal attachment upload.
-- ☑ **Keep image captions** — captions found in `<figcaption>` or a
-  descriptive `alt`/`title` attribute are inserted into Confluence's native
-  media caption under the image (falling back to an italic paragraph if the
-  editor doesn't expose a caption slot).
 - ☑ **Convert callouts to panels** — see the mapping table below.
 - **Table width** — keep / wide / full width, applied via Confluence's own
   `data-layout` / `data-table-width` attributes.
@@ -68,9 +64,9 @@ If you generate the source HTML with an AI, the conventions above map
 automatically — Bootstrap alerts and `Note:`/`Warning:` prefixes just work.
 For *guaranteed* mapping, add this to your generation prompt:
 
-> Emit callouts as `<div data-panel-type="info|note|warning|error|success">…</div>`,
-> tables as plain `<table>` elements, and image captions as
-> `<figure><img …><figcaption>…</figcaption></figure>`.
+> Emit callouts as `<div data-panel-type="info|note|warning|error|success">…</div>`
+> and tables as plain `<table>` elements. Put any image caption in a normal
+> paragraph after the image, not in a `<figcaption>`.
 
 ## Install
 
@@ -109,9 +105,10 @@ verifying behaviour against your Confluence instance.
   own serialization dialect (`data-panel-type`, `data-layout` /
   `data-table-width`) from pasted HTML. This holds for the current Cloud
   editor but should be verified against yours with `test/fixtures.html`.
-- Native media captions depend on the editor rendering a caption slot for
-  the selected image; when it doesn't, the caption falls back to an italic
-  paragraph under the image.
+- Image captions are not converted to Confluence's native media captions;
+  `<figcaption>` text pastes as regular text below the image. (A native
+  caption mode was tried and reverted — driving the editor's caption node
+  from outside proved too fragile.)
 - Because content with images is replayed in several chunks, an image in the
   middle of a table or list can split the surrounding structure in two.
 - `blob:` and relative image URLs can't be resolved from the Confluence tab

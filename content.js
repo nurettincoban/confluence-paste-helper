@@ -87,7 +87,7 @@ async function routePaste(editor, doc, originalHtml, originalText, analysis) {
     return;
   }
 
-  const segments = segmentDocument(doc, choices);
+  const segments = segmentDocument(doc);
   console.info(`${LOG_PREFIX} replaying paste as ${segments.length} chunk(s)`);
   await replaySegments(editor, segments);
 }
@@ -95,28 +95,22 @@ async function routePaste(editor, doc, originalHtml, originalText, analysis) {
 // Split the transformed document into an ordered list of { type: 'html' }
 // and { type: 'image' } segments. Range.cloneContents() handles partially-
 // selected containers, so nesting stays valid even when an image sits deep
-// inside lists or tables. A <figure> with a caption travels as one image
-// segment so the caption text isn't duplicated in the HTML chunks.
-function segmentDocument(doc, choices) {
+// inside lists or tables. Any surrounding text (including figcaption text)
+// stays in the HTML chunks and pastes as regular content.
+function segmentDocument(doc) {
   const segments = [];
   const range = doc.createRange();
   range.setStart(doc.body, 0);
-  const consumed = new Set();
 
   for (const img of doc.body.querySelectorAll('img')) {
-    const { boundary, caption } = PasteTransforms.imageBoundary(img);
-    if (consumed.has(boundary)) continue;
-    consumed.add(boundary);
-
-    range.setEndBefore(boundary);
+    range.setEndBefore(img);
     pushHtmlSegment(doc, segments, range.cloneContents());
     segments.push({
       type: 'image',
       src: img.getAttribute('src') || '',
-      caption: choices.keepCaptions ? caption : '',
-      outerHTML: boundary.outerHTML,
+      outerHTML: img.outerHTML,
     });
-    range.setStartAfter(boundary);
+    range.setStartAfter(img);
   }
 
   range.setEnd(doc.body, doc.body.childNodes.length);
@@ -136,118 +130,45 @@ function pushHtmlSegment(doc, segments, fragment) {
 async function replaySegments(editor, segments) {
   let imageIndex = 0;
   const imageTotal = segments.filter((s) => s.type === 'image').length;
-  // Caption HTML waiting to be prepended to the next HTML chunk. Pasting a
-  // caption on its own leaves the caret inside its paragraph, and ProseMirror
-  // merges the next paste's first paragraph into the paragraph at the caret —
-  // gluing caption and following text together. Shipping both in one paste
-  // keeps them as separate paragraphs.
-  let pendingCaptionHtml = '';
   for (let i = 0; i < segments.length; i++) {
     const segment = segments[i];
     try {
-    if (segment.type === 'html') {
-      dispatchHtmlPaste(editor, pendingCaptionHtml + segment.html);
-      pendingCaptionHtml = '';
-      await sleep(HTML_CHUNK_DELAY_MS);
-      continue;
-    }
-
-    imageIndex += 1;
-    const mediaBefore = new Set(editor.querySelectorAll(MEDIA_NODE_SELECTOR));
-    console.info(`${LOG_PREFIX} image ${imageIndex}/${imageTotal}: media nodes before = ${mediaBefore.size}`);
-    const pasted = await pasteImageAsFile(editor, segment.src);
-    if (!pasted) {
-      // Keep the original markup (caption included) so nothing is lost.
-      dispatchHtmlPaste(editor, segment.outerHTML);
-      await sleep(HTML_CHUNK_DELAY_MS);
-      continue;
-    }
-    const insertedMedia = await waitForMediaInsertion(editor, mediaBefore);
-    let captionHandled = !segment.caption;
-    if (insertedMedia) {
-      // The editor re-renders media node views (e.g. after a caption edit),
-      // detaching captured elements — keep a stable key to re-find this one.
-      const mediaKey = mediaKeyOf(insertedMedia);
-      if (segment.caption) {
-        captionHandled = await tryNativeCaption(editor, insertedMedia, segment.caption, mediaKey);
-      }
-      // Confluence inserts the media node but leaves the caret BEFORE it, so
-      // the next chunk would paste above the image, pushing every image to
-      // the bottom of the page. Move the caret after the new media block;
-      // ProseMirror syncs its selection from the DOM selection change.
-      placeCaretAfter(editor, insertedMedia, mediaKey);
-      await sleep(CARET_SETTLE_MS);
-    } else {
-      console.warn(
-        `${LOG_PREFIX} media node not detected within ${IMAGE_INSERT_TIMEOUT_MS}ms — ` +
-        'continuing; this image may land out of place'
-      );
-    }
-    await sleep(IMAGE_SETTLE_MS);
-
-    if (!captionHandled) {
-      // Fallback: italic paragraph under the image.
-      const captionHtml = `<p><em>${escapeHtml(segment.caption)}</em></p>`;
-      const next = segments[i + 1];
-      if (next && next.type === 'html') {
-        pendingCaptionHtml = captionHtml;
-      } else {
-        // No following text to merge with, so a standalone paste is safe.
-        dispatchHtmlPaste(editor, captionHtml, segment.caption);
+      if (segment.type === 'html') {
+        dispatchHtmlPaste(editor, segment.html, segment.text);
         await sleep(HTML_CHUNK_DELAY_MS);
+        continue;
       }
-    }
+
+      imageIndex += 1;
+      const mediaBefore = new Set(editor.querySelectorAll(MEDIA_NODE_SELECTOR));
+      console.info(`${LOG_PREFIX} image ${imageIndex}/${imageTotal}: media nodes before = ${mediaBefore.size}`);
+      const pasted = await pasteImageAsFile(editor, segment.src);
+      if (!pasted) {
+        // Keep the original markup so nothing is lost.
+        dispatchHtmlPaste(editor, segment.outerHTML);
+        await sleep(HTML_CHUNK_DELAY_MS);
+        continue;
+      }
+      const insertedMedia = await waitForMediaInsertion(editor, mediaBefore);
+      if (insertedMedia) {
+        // Confluence inserts the media node but leaves the caret BEFORE it,
+        // so the next chunk would paste above the image, pushing every image
+        // to the bottom of the page. Move the caret after the new media
+        // block; ProseMirror syncs its selection from the DOM change.
+        placeCaretAfter(editor, insertedMedia, mediaKeyOf(insertedMedia));
+        await sleep(CARET_SETTLE_MS);
+      } else {
+        console.warn(
+          `${LOG_PREFIX} media node not detected within ${IMAGE_INSERT_TIMEOUT_MS}ms — ` +
+          'continuing; this image may land out of place'
+        );
+      }
+      await sleep(IMAGE_SETTLE_MS);
     } catch (err) {
       // One bad segment must never abort the replay (or worse, trigger a
       // full re-paste of the original HTML on top of partial content).
       console.error(`${LOG_PREFIX} segment ${i + 1}/${segments.length} failed — continuing`, err);
     }
-  }
-}
-
-// Try to fill Confluence's real caption node under the image: select the
-// media (which makes the editor render its caption slot), put the caret in
-// the slot, and paste the caption text there. Returns true only when the
-// caption text verifiably landed inside the media block.
-async function tryNativeCaption(editor, mediaElement, caption, mediaKey) {
-  try {
-    let block = resolveMediaBlock(editor, mediaElement, mediaKey);
-    if (!block) return false;
-    let slot = findCaptionSlot(block);
-    if (!slot) {
-      clickElement(block.querySelector('img') || block); // selecting the media reveals the slot
-      await sleep(250);
-      block = resolveMediaBlock(editor, mediaElement, mediaKey);
-      slot = block ? findCaptionSlot(block) : null;
-    }
-    if (!slot || !slot.isConnected) {
-      console.info(`${LOG_PREFIX} no native caption slot found — using text fallback`);
-      return false;
-    }
-
-    const doc = editor.ownerDocument;
-    editor.focus();
-    const range = doc.createRange();
-    range.selectNodeContents(slot);
-    range.collapse(false);
-    const selection = doc.defaultView.getSelection();
-    selection.removeAllRanges();
-    selection.addRange(range);
-    await sleep(CARET_SETTLE_MS);
-
-    const dataTransfer = new DataTransfer();
-    dataTransfer.setData('text/plain', caption);
-    dispatchPaste(editor, dataTransfer);
-    await sleep(300);
-
-    // The caption edit re-renders the node view — verify on a fresh lookup.
-    block = resolveMediaBlock(editor, mediaElement, mediaKey);
-    const landed = !!block && (block.textContent || '').includes(caption.slice(0, 20));
-    console.info(`${LOG_PREFIX} native caption ${landed ? 'inserted' : 'did not land — using text fallback'}`);
-    return landed;
-  } catch (err) {
-    console.warn(`${LOG_PREFIX} native caption attempt failed — using text fallback`, err);
-    return false;
   }
 }
 
@@ -271,24 +192,6 @@ function resolveMediaBlock(editor, mediaElement, mediaKey) {
     el = all[all.length - 1] || null;
   }
   return el ? el.closest('.ProseMirror > *') || el : null;
-}
-
-function findCaptionSlot(block) {
-  return block.querySelector('figcaption, [data-caption], [data-testid*="caption"]');
-}
-
-function clickElement(el) {
-  const rect = el.getBoundingClientRect();
-  const init = {
-    bubbles: true,
-    cancelable: true,
-    view: el.ownerDocument.defaultView,
-    clientX: rect.left + rect.width / 2,
-    clientY: rect.top + rect.height / 2,
-  };
-  for (const type of ['mousedown', 'mouseup', 'click']) {
-    el.dispatchEvent(new MouseEvent(type, init));
-  }
 }
 
 function countMediaNodes(editor) {
@@ -455,10 +358,6 @@ function htmlToText(html) {
   const div = document.createElement('div');
   div.innerHTML = html;
   return div.textContent || '';
-}
-
-function escapeHtml(text) {
-  return text.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 }
 
 function base64ToBytes(base64) {

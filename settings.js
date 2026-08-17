@@ -4,7 +4,6 @@ const PasteSettings = {
   DEFAULTS: {
     showDialog: true,
     uploadImages: true,
-    keepCaptions: true,
     convertPanels: true,
     tableWidth: 'default', // 'default' | 'wide' | 'full-width'
   },
