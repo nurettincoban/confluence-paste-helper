@@ -133,6 +133,8 @@ function pushHtmlSegment(doc, segments, fragment) {
 }
 
 async function replaySegments(editor, segments) {
+  let imageIndex = 0;
+  const imageTotal = segments.filter((s) => s.type === 'image').length;
   for (const segment of segments) {
     if (segment.type === 'html') {
       dispatchHtmlPaste(editor, segment.html, segment.text);
@@ -140,7 +142,9 @@ async function replaySegments(editor, segments) {
       continue;
     }
 
+    imageIndex += 1;
     const mediaCountBefore = countMediaNodes(editor);
+    console.info(`${LOG_PREFIX} image ${imageIndex}/${imageTotal}: media nodes before = ${mediaCountBefore}`);
     const pasted = await pasteImageAsFile(editor, segment.src);
     if (!pasted) {
       // Keep the original markup (caption included) so nothing is lost.
@@ -169,12 +173,45 @@ function countMediaNodes(editor) {
 }
 
 async function waitForMediaInsertion(editor, countBefore) {
-  const deadline = Date.now() + IMAGE_INSERT_TIMEOUT_MS;
+  // Diagnostic net: record what DOES get added to the editor while we wait,
+  // so a selector mismatch is identifiable from the console output.
+  const added = [];
+  const observer = new MutationObserver((mutations) => {
+    for (const mutation of mutations) {
+      for (const node of mutation.addedNodes) {
+        if (node.nodeType === 1 && added.length < 20) {
+          const cls = node.getAttribute?.('class') || '';
+          const testid = node.getAttribute?.('data-testid') || '';
+          added.push(`<${node.tagName.toLowerCase()} class="${cls}" data-testid="${testid}">`);
+        }
+      }
+    }
+  });
+  observer.observe(editor, { childList: true, subtree: true });
+
+  const start = Date.now();
+  const deadline = start + IMAGE_INSERT_TIMEOUT_MS;
+  let inserted = false;
   while (Date.now() < deadline) {
-    if (countMediaNodes(editor) > countBefore) return true;
+    if (countMediaNodes(editor) > countBefore) {
+      inserted = true;
+      break;
+    }
     await sleep(150);
   }
-  return false;
+  observer.disconnect();
+
+  const elapsed = Date.now() - start;
+  if (inserted) {
+    console.info(`${LOG_PREFIX} media node detected after ${elapsed}ms`);
+  } else {
+    console.warn(
+      `${LOG_PREFIX} NO media node detected in ${elapsed}ms. ` +
+      'Elements added to the editor while waiting (selector candidates):',
+      added.length ? added : '(none — insertion may happen elsewhere or later)'
+    );
+  }
+  return inserted;
 }
 
 async function pasteImageAsFile(editor, src) {
