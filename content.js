@@ -136,9 +136,17 @@ function pushHtmlSegment(doc, segments, fragment) {
 async function replaySegments(editor, segments) {
   let imageIndex = 0;
   const imageTotal = segments.filter((s) => s.type === 'image').length;
-  for (const segment of segments) {
+  // Caption HTML waiting to be prepended to the next HTML chunk. Pasting a
+  // caption on its own leaves the caret inside its paragraph, and ProseMirror
+  // merges the next paste's first paragraph into the paragraph at the caret —
+  // gluing caption and following text together. Shipping both in one paste
+  // keeps them as separate paragraphs.
+  let pendingCaptionHtml = '';
+  for (let i = 0; i < segments.length; i++) {
+    const segment = segments[i];
     if (segment.type === 'html') {
-      dispatchHtmlPaste(editor, segment.html, segment.text);
+      dispatchHtmlPaste(editor, pendingCaptionHtml + segment.html);
+      pendingCaptionHtml = '';
       await sleep(HTML_CHUNK_DELAY_MS);
       continue;
     }
@@ -170,8 +178,15 @@ async function replaySegments(editor, segments) {
     await sleep(IMAGE_SETTLE_MS);
 
     if (segment.caption) {
-      dispatchHtmlPaste(editor, `<p><em>${escapeHtml(segment.caption)}</em></p>`, segment.caption);
-      await sleep(HTML_CHUNK_DELAY_MS);
+      const captionHtml = `<p><em>${escapeHtml(segment.caption)}</em></p>`;
+      const next = segments[i + 1];
+      if (next && next.type === 'html') {
+        pendingCaptionHtml = captionHtml;
+      } else {
+        // No following text to merge with, so a standalone paste is safe.
+        dispatchHtmlPaste(editor, captionHtml, segment.caption);
+        await sleep(HTML_CHUNK_DELAY_MS);
+      }
     }
   }
 }
