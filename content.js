@@ -162,7 +162,11 @@ async function replaySegments(editor, segments) {
       continue;
     }
     const insertedMedia = await waitForMediaInsertion(editor, mediaBefore);
+    let captionHandled = !segment.caption;
     if (insertedMedia) {
+      if (segment.caption) {
+        captionHandled = await tryNativeCaption(editor, insertedMedia, segment.caption);
+      }
       // Confluence inserts the media node but leaves the caret BEFORE it, so
       // the next chunk would paste above the image, pushing every image to
       // the bottom of the page. Move the caret after the new media block;
@@ -177,7 +181,8 @@ async function replaySegments(editor, segments) {
     }
     await sleep(IMAGE_SETTLE_MS);
 
-    if (segment.caption) {
+    if (!captionHandled) {
+      // Fallback: italic paragraph under the image.
       const captionHtml = `<p><em>${escapeHtml(segment.caption)}</em></p>`;
       const next = segments[i + 1];
       if (next && next.type === 'html') {
@@ -188,6 +193,66 @@ async function replaySegments(editor, segments) {
         await sleep(HTML_CHUNK_DELAY_MS);
       }
     }
+  }
+}
+
+// Try to fill Confluence's real caption node under the image: select the
+// media (which makes the editor render its caption slot), put the caret in
+// the slot, and paste the caption text there. Returns true only when the
+// caption text verifiably landed inside the media block.
+async function tryNativeCaption(editor, mediaElement, caption) {
+  try {
+    const block = mediaElement.closest('.ProseMirror > *') || mediaElement;
+    let slot = findCaptionSlot(block);
+    if (!slot) {
+      clickElement(mediaElement); // selecting the media reveals the slot
+      await sleep(250);
+      slot = findCaptionSlot(block);
+    }
+    if (!slot) {
+      console.info(`${LOG_PREFIX} no native caption slot found — using text fallback`);
+      return false;
+    }
+
+    const doc = editor.ownerDocument;
+    editor.focus();
+    const range = doc.createRange();
+    range.selectNodeContents(slot);
+    range.collapse(false);
+    const selection = doc.defaultView.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    await sleep(CARET_SETTLE_MS);
+
+    const dataTransfer = new DataTransfer();
+    dataTransfer.setData('text/plain', caption);
+    dispatchPaste(editor, dataTransfer);
+    await sleep(300);
+
+    const landed = (block.textContent || '').includes(caption.slice(0, 20));
+    console.info(`${LOG_PREFIX} native caption ${landed ? 'inserted' : 'did not land — using text fallback'}`);
+    return landed;
+  } catch (err) {
+    console.warn(`${LOG_PREFIX} native caption attempt failed — using text fallback`, err);
+    return false;
+  }
+}
+
+function findCaptionSlot(block) {
+  return block.querySelector('figcaption, [data-caption], [data-testid*="caption"]');
+}
+
+function clickElement(el) {
+  const rect = el.getBoundingClientRect();
+  const init = {
+    bubbles: true,
+    cancelable: true,
+    view: el.ownerDocument.defaultView,
+    clientX: rect.left + rect.width / 2,
+    clientY: rect.top + rect.height / 2,
+  };
+  for (const type of ['mousedown', 'mouseup', 'click']) {
+    el.dispatchEvent(new MouseEvent(type, init));
   }
 }
 
