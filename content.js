@@ -10,6 +10,7 @@
 const EDITOR_SELECTOR = '.ProseMirror, [contenteditable="true"]';
 const HTML_CHUNK_DELAY_MS = 350;
 const IMAGE_SETTLE_MS = 400;
+const CARET_SETTLE_MS = 120;
 const IMAGE_INSERT_TIMEOUT_MS = 20000;
 const LOG_PREFIX = '[confluence-paste-helper]';
 
@@ -143,8 +144,8 @@ async function replaySegments(editor, segments) {
     }
 
     imageIndex += 1;
-    const mediaCountBefore = countMediaNodes(editor);
-    console.info(`${LOG_PREFIX} image ${imageIndex}/${imageTotal}: media nodes before = ${mediaCountBefore}`);
+    const mediaBefore = new Set(editor.querySelectorAll(MEDIA_NODE_SELECTOR));
+    console.info(`${LOG_PREFIX} image ${imageIndex}/${imageTotal}: media nodes before = ${mediaBefore.size}`);
     const pasted = await pasteImageAsFile(editor, segment.src);
     if (!pasted) {
       // Keep the original markup (caption included) so nothing is lost.
@@ -152,8 +153,15 @@ async function replaySegments(editor, segments) {
       await sleep(HTML_CHUNK_DELAY_MS);
       continue;
     }
-    const inserted = await waitForMediaInsertion(editor, mediaCountBefore);
-    if (!inserted) {
+    const insertedMedia = await waitForMediaInsertion(editor, mediaBefore);
+    if (insertedMedia) {
+      // Confluence inserts the media node but leaves the caret BEFORE it, so
+      // the next chunk would paste above the image, pushing every image to
+      // the bottom of the page. Move the caret after the new media block;
+      // ProseMirror syncs its selection from the DOM selection change.
+      placeCaretAfter(editor, insertedMedia);
+      await sleep(CARET_SETTLE_MS);
+    } else {
       console.warn(
         `${LOG_PREFIX} media node not detected within ${IMAGE_INSERT_TIMEOUT_MS}ms — ` +
         'continuing; this image may land out of place'
@@ -172,7 +180,9 @@ function countMediaNodes(editor) {
   return editor.querySelectorAll(MEDIA_NODE_SELECTOR).length;
 }
 
-async function waitForMediaInsertion(editor, countBefore) {
+// Wait until a media node that wasn't in `beforeSet` appears; return the
+// last new one in document order (the freshly inserted image), or null.
+async function waitForMediaInsertion(editor, beforeSet) {
   // Diagnostic net: record what DOES get added to the editor while we wait,
   // so a selector mismatch is identifiable from the console output.
   const added = [];
@@ -191,10 +201,12 @@ async function waitForMediaInsertion(editor, countBefore) {
 
   const start = Date.now();
   const deadline = start + IMAGE_INSERT_TIMEOUT_MS;
-  let inserted = false;
+  let inserted = null;
   while (Date.now() < deadline) {
-    if (countMediaNodes(editor) > countBefore) {
-      inserted = true;
+    const current = editor.querySelectorAll(MEDIA_NODE_SELECTOR);
+    if (current.length > beforeSet.size) {
+      const fresh = [...current].filter((el) => !beforeSet.has(el));
+      inserted = fresh[fresh.length - 1] || current[current.length - 1];
       break;
     }
     await sleep(150);
@@ -212,6 +224,22 @@ async function waitForMediaInsertion(editor, countBefore) {
     );
   }
   return inserted;
+}
+
+// Collapse the selection to just after the media node's top-level block.
+// ProseMirror observes DOM selection changes and adopts them into its own
+// state, so the next synthetic paste lands below the image instead of above.
+function placeCaretAfter(editor, mediaElement) {
+  const block = mediaElement.closest('.ProseMirror > *') || mediaElement;
+  const doc = editor.ownerDocument;
+  editor.focus();
+  const range = doc.createRange();
+  range.setStartAfter(block);
+  range.collapse(true);
+  const selection = doc.defaultView.getSelection();
+  selection.removeAllRanges();
+  selection.addRange(range);
+  console.info(`${LOG_PREFIX} caret placed after media block <${block.tagName.toLowerCase()}>`);
 }
 
 async function pasteImageAsFile(editor, src) {
